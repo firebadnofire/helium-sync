@@ -212,11 +212,15 @@ jobs:
           node_archive="node-v${NODE_VERSION}-linux-x64.tar.xz"
           node_url="https://nodejs.org/dist/v${NODE_VERSION}"
           tool_root="${RUNNER_TEMP:?}/node-v${NODE_VERSION}"
+          node_download="$(mktemp -d "${RUNNER_TEMP:?}/helium-node-download.XXXXXXXX")"
+          trap 'rm -rf -- "$node_download" || echo "warning: could not remove Node download staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           mkdir -p "$tool_root"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$node_archive" "$node_url/$node_archive"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
-          (cd "$RUNNER_TEMP"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
-          tar -xJf "$RUNNER_TEMP/$node_archive" --strip-components=1 -C "$tool_root"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+          (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
+          tar -xJf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
           printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
 
       - name: Restore Linux build cache
@@ -242,7 +246,10 @@ jobs:
           bash build-scripts/build-server-gnuLinux.sh
           bash build-scripts/build-client-gnuLinux.sh
 
-          package_root="${RUNNER_TEMP:?}/helium-sync-linux-packages"
+          package_root="$(mktemp -d "${RUNNER_TEMP:?}/helium-sync-linux-packages.XXXXXXXX")"
+          trap 'rm -rf -- "$package_root" || echo "warning: could not remove package staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           server_dir="$package_root/helium-sync-server-linux-x86_64"
           client_dir="$package_root/helium-sync-client-linux-x86_64"
           mkdir -p dist/releases "$server_dir" "$client_dir"
@@ -327,11 +334,15 @@ jobs:
           node_archive="node-v${NODE_VERSION}-linux-x64.tar.xz"
           node_url="https://nodejs.org/dist/v${NODE_VERSION}"
           tool_root="${RUNNER_TEMP:?}/node-v${NODE_VERSION}"
+          node_download="$(mktemp -d "${RUNNER_TEMP:?}/helium-node-download.XXXXXXXX")"
+          trap 'rm -rf -- "$node_download" || echo "warning: could not remove Node download staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           mkdir -p "$tool_root"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$node_archive" "$node_url/$node_archive"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
-          (cd "$RUNNER_TEMP"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
-          tar -xJf "$RUNNER_TEMP/$node_archive" --strip-components=1 -C "$tool_root"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+          (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
+          tar -xJf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
           printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
 
       - name: Restore Windows build cache
@@ -361,7 +372,10 @@ jobs:
 
           bash build-scripts/build-client-windows.sh
 
-          package_root="${RUNNER_TEMP:?}/helium-sync-windows-package"
+          package_root="$(mktemp -d "${RUNNER_TEMP:?}/helium-sync-windows-package.XXXXXXXX")"
+          trap 'rm -rf -- "$package_root" || echo "warning: could not remove package staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           portable_dir="$package_root/helium-sync-client-windows-x86_64-portable"
           installer_dir="target/x86_64-pc-windows-msvc/release/bundle/nsis"
           mkdir -p dist/releases "$portable_dir"
@@ -437,11 +451,15 @@ jobs:
           node_archive="node-v${NODE_VERSION}-darwin-${node_arch}.tar.gz"
           node_url="https://nodejs.org/dist/v${NODE_VERSION}"
           tool_root="${RUNNER_TEMP:?}/node-v${NODE_VERSION}"
+          node_download="$(mktemp -d "${RUNNER_TEMP:?}/helium-node-download.XXXXXXXX")"
+          trap 'rm -rf -- "$node_download" || echo "warning: could not remove Node download staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           mkdir -p "$tool_root"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$node_archive" "$node_url/$node_archive"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
-          (cd "$RUNNER_TEMP"; grep "  ${node_archive}$" SHASUMS256.txt | shasum -a 256 --check)
-          tar -xzf "$RUNNER_TEMP/$node_archive" --strip-components=1 -C "$tool_root"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+          (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | shasum -a 256 --check)
+          tar -xzf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
           printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
 
           # Forgejo runners launched as macOS services may not inherit the
@@ -486,7 +504,10 @@ jobs:
 
           bash build-scripts/build-client-mac.sh
 
-          package_root="${RUNNER_TEMP:?}/helium-sync-macos-package"
+          package_root="$(mktemp -d "${RUNNER_TEMP:?}/helium-sync-macos-package.XXXXXXXX")"
+          trap 'rm -rf -- "$package_root" || echo "warning: could not remove package staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           client_dir="$package_root/helium-sync-client-macos-universal"
           mkdir -p dist/releases "$client_dir"
           install -m 0755 target/universal-apple-darwin/release/helium-sync-client \
@@ -530,11 +551,15 @@ jobs:
           node_archive="node-v${NODE_VERSION}-linux-x64.tar.xz"
           node_url="https://nodejs.org/dist/v${NODE_VERSION}"
           tool_root="${RUNNER_TEMP:?}/node-v${NODE_VERSION}"
+          node_download="$(mktemp -d "${RUNNER_TEMP:?}/helium-node-download.XXXXXXXX")"
+          trap 'rm -rf -- "$node_download" || echo "warning: could not remove Node download staging" >&2' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           mkdir -p "$tool_root"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$node_archive" "$node_url/$node_archive"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
-          (cd "$RUNNER_TEMP"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
-          tar -xJf "$RUNNER_TEMP/$node_archive" --strip-components=1 -C "$tool_root"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+          (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
+          tar -xJf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
           printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
 
       - name: Download Linux release candidates
