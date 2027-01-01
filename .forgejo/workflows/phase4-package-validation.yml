@@ -1,260 +1,11 @@
-name: Phase four Helium Sync package validation
+name: Phase four Helium Sync macOS package retry
 'on':
   push:
     branches:
-    - ci/phase4-package-validation
+    - ci/phase4-macos-package
 permissions:
   contents: read
 jobs:
-  build-linux:
-    name: Build Linux server and client
-    runs-on: ubuntu-22.04
-    steps:
-    - name: Check out tagged source
-      shell: bash
-      run: |
-        set -Eeuo pipefail
-        server_url="${FORGEJO_SERVER_URL:-${GITHUB_SERVER_URL:-}}"
-        repository="${FORGEJO_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
-        sha="${FORGEJO_SHA:-${GITHUB_SHA:-}}"
-        if [[ -z "$server_url" || -z "$repository" || -z "$sha" ]]; then
-          echo "Forgejo server URL, repository, and commit SHA are required." >&2
-          exit 1
-        fi
-        if ! command -v git >/dev/null 2>&1; then
-          if command -v sudo >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
-          else
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
-          fi
-        fi
-        git init .
-        git remote remove origin 2>/dev/null || true
-        git remote add origin "${server_url%/}/${repository}.git"
-        git fetch --no-tags --depth=1 origin "$sha"
-        git checkout --detach FETCH_HEAD
-    - name: Install Linux build dependencies
-      shell: bash
-      run: |
-        set -Eeuo pipefail
-        if command -v sudo >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential \
-            ca-certificates \
-            curl \
-            file \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            pkg-config \
-            tar \
-            xz-utils \
-            zstd
-        else
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential \
-            ca-certificates \
-            curl \
-            file \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            pkg-config \
-            tar \
-            xz-utils \
-            zstd
-        fi
-    - name: Install pinned Rust and Node toolchains
-      shell: bash
-      run: |
-        set -Eeuo pipefail
-
-        curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs \
-          | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
-        cargo_bin="${CARGO_HOME:-${HOME:?}/.cargo}/bin"
-        printf '%s\n' "$cargo_bin" >> "$GITHUB_PATH"
-
-        node_archive="node-v${NODE_VERSION}-linux-x64.tar.xz"
-        node_url="https://nodejs.org/dist/v${NODE_VERSION}"
-        tool_root="${RUNNER_TEMP:?}/node-v${NODE_VERSION}"
-        node_download="$(mktemp -d "${RUNNER_TEMP:?}/helium-node-download.XXXXXXXX")"
-        trap 'rm -rf -- "$node_download" || echo "warning: could not remove Node download staging" >&2' EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        mkdir -p "$tool_root"
-        curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
-        curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
-        (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
-        tar -xJf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
-        printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
-    - name: Build and package Linux artifacts
-      shell: bash
-      env:
-        HELIUM_SYNC_LINUX_TARGET: x86_64-unknown-linux-gnu
-      run: |
-        set -Eeuo pipefail
-
-        bash build-scripts/build-server-gnuLinux.sh
-        bash build-scripts/build-client-gnuLinux.sh
-
-        package_root="$(mktemp -d "${RUNNER_TEMP:?}/helium-sync-linux-packages.XXXXXXXX")"
-        trap 'rm -rf -- "$package_root" || echo "warning: could not remove package staging" >&2' EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        server_dir="$package_root/helium-sync-server-linux-x86_64"
-        client_dir="$package_root/helium-sync-client-linux-x86_64"
-        mkdir -p dist/releases "$server_dir" "$client_dir"
-
-        install -m 0755 target/x86_64-unknown-linux-gnu/release/helium-sync-server "$server_dir/helium-sync-server"
-        install -m 0644 LICENSE README.md op-guide.md config/server.example.toml "$server_dir/"
-        install -m 0644 contrib/systemd/helium-sync-server.service "$server_dir/helium-sync-server.service"
-
-        install -m 0755 target/x86_64-unknown-linux-gnu/release/helium-sync-client "$client_dir/helium-sync-client"
-        install -m 0644 LICENSE README.md op-guide.md "$client_dir/"
-
-        tar -C "$package_root" -cf - helium-sync-server-linux-x86_64 \
-          | zstd -19 -T0 -o dist/releases/helium-sync-server-linux-x86_64.tar.zst
-        tar -C "$package_root" -cf - helium-sync-client-linux-x86_64 \
-          | zstd -19 -T0 -o dist/releases/helium-sync-client-linux-x86_64.tar.zst
-        test -s dist/releases/helium-sync-server-linux-x86_64.tar.zst
-        test -s dist/releases/helium-sync-client-linux-x86_64.tar.zst
-    - name: Checksum unpublished validation packages
-      shell: bash
-      run: |
-        set -euo pipefail
-        shopt -s nullglob
-        files=(dist/releases/*)
-        [[ "${#files[@]}" -gt 0 ]]
-        for path in "${files[@]}"; do
-          test -s "$path"
-          shasum -a 256 "$path"
-        done
-    timeout-minutes: 80
-  build-windows:
-    name: Cross-compile Windows client on Ubuntu
-    runs-on: ubuntu-22.04
-    steps:
-    - name: Check out tagged source
-      shell: bash
-      run: |
-        set -Eeuo pipefail
-        server_url="${FORGEJO_SERVER_URL:-${GITHUB_SERVER_URL:-}}"
-        repository="${FORGEJO_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
-        sha="${FORGEJO_SHA:-${GITHUB_SHA:-}}"
-        if [[ -z "$server_url" || -z "$repository" || -z "$sha" ]]; then
-          echo "Forgejo server URL, repository, and commit SHA are required." >&2
-          exit 1
-        fi
-        if ! command -v git >/dev/null 2>&1; then
-          if command -v sudo >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
-          else
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git
-          fi
-        fi
-        git init .
-        git remote remove origin 2>/dev/null || true
-        git remote add origin "${server_url%/}/${repository}.git"
-        git fetch --no-tags --depth=1 origin "$sha"
-        git checkout --detach FETCH_HEAD
-    - name: Install Windows packaging prerequisites
-      shell: bash
-      run: |
-        set -Eeuo pipefail
-        if command -v sudo >/dev/null 2>&1; then
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl xz-utils zstd
-        else
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl xz-utils zstd
-        fi
-    - name: Install pinned Rust and Node toolchains
-      shell: bash
-      run: |
-        set -Eeuo pipefail
-
-        curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs \
-          | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
-        cargo_bin="${CARGO_HOME:-${HOME:?}/.cargo}/bin"
-        printf '%s\n' "$cargo_bin" >> "$GITHUB_PATH"
-
-        node_archive="node-v${NODE_VERSION}-linux-x64.tar.xz"
-        node_url="https://nodejs.org/dist/v${NODE_VERSION}"
-        tool_root="${RUNNER_TEMP:?}/node-v${NODE_VERSION}"
-        node_download="$(mktemp -d "${RUNNER_TEMP:?}/helium-node-download.XXXXXXXX")"
-        trap 'rm -rf -- "$node_download" || echo "warning: could not remove Node download staging" >&2' EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        mkdir -p "$tool_root"
-        curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
-        curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
-        (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | sha256sum --check --strict -)
-        tar -xJf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
-        printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
-    - name: Cross-compile and package Windows client
-      shell: bash
-      env:
-        HELIUM_SYNC_INSTALL_DEPS: '1'
-      run: |
-        set -Eeuo pipefail
-
-        if [[ "$(. /etc/os-release; printf '%s' "${ID:-}")" != ubuntu ]]; then
-          echo "The Windows client may only be cross-compiled on an Ubuntu runner." >&2
-          exit 1
-        fi
-
-        bash build-scripts/build-client-windows.sh
-
-        package_root="$(mktemp -d "${RUNNER_TEMP:?}/helium-sync-windows-package.XXXXXXXX")"
-        trap 'rm -rf -- "$package_root" || echo "warning: could not remove package staging" >&2' EXIT
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        portable_dir="$package_root/helium-sync-client-windows-x86_64-portable"
-        installer_dir="target/x86_64-pc-windows-msvc/release/bundle/nsis"
-        mkdir -p dist/releases "$portable_dir"
-        install -m 0755 target/x86_64-pc-windows-msvc/release/helium-sync-client.exe \
-          "$portable_dir/helium-sync-client.exe"
-        install -m 0644 LICENSE README.md op-guide.md "$portable_dir/"
-        tar -C "$package_root" -cf - helium-sync-client-windows-x86_64-portable \
-          | zstd -19 -T0 -o dist/releases/helium-sync-client-windows-x86_64-portable.tar.zst
-
-        shopt -s nullglob
-        installers=("$installer_dir"/*-setup.exe)
-        shopt -u nullglob
-        if [[ "${#installers[@]}" -ne 1 ]]; then
-          echo "Expected exactly one NSIS installer in $installer_dir; found ${#installers[@]}." >&2
-          find "$installer_dir" -maxdepth 1 -type f -printf '%f\n' >&2 || true
-          exit 1
-        fi
-        install -m 0755 "${installers[0]}" \
-          dist/releases/helium-sync-client-windows-x86_64-installer.exe
-
-        test -s dist/releases/helium-sync-client-windows-x86_64-portable.tar.zst
-        test -s dist/releases/helium-sync-client-windows-x86_64-installer.exe
-    - name: Checksum unpublished validation packages
-      shell: bash
-      run: |
-        set -euo pipefail
-        shopt -s nullglob
-        files=(dist/releases/*)
-        [[ "${#files[@]}" -gt 0 ]]
-        for path in "${files[@]}"; do
-          test -s "$path"
-          shasum -a 256 "$path"
-        done
-    timeout-minutes: 80
   build-macos:
     name: Build universal macOS client
     runs-on: macos-latest
@@ -284,7 +35,7 @@ jobs:
       run: |
         set -Eeuo pipefail
 
-        curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs \
+        curl --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs \
           | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
         cargo_bin="${CARGO_HOME:-${HOME:?}/.cargo}/bin"
         printf '%s\n' "$cargo_bin" >> "$GITHUB_PATH"
@@ -302,8 +53,8 @@ jobs:
         trap 'exit 130' INT
         trap 'exit 143' TERM
         mkdir -p "$tool_root"
-        curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
-        curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+        curl --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
+        curl --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
         (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | shasum -a 256 --check)
         tar -xzf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
         printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
