@@ -91,7 +91,9 @@ jobs:
         set -Eeuo pipefail
 
         bash build-scripts/build-client-mac.sh
-        lipo -verify_arch arm64 x86_64 target/universal-apple-darwin/release/helium-sync-client
+        architectures=$(lipo -archs target/universal-apple-darwin/release/helium-sync-client)
+        [[ "$architectures" == 'arm64 x86_64' || "$architectures" == 'x86_64 arm64' ]]
+        printf 'Verified universal executable architectures %s\n' "$architectures"
 
         package_root="$(mktemp -d "${RUNNER_TEMP:?}/helium-sync-macos-package.XXXXXXXX")"
         trap 'rm -rf -- "$package_root" || echo "warning: could not remove package staging" >&2' EXIT
