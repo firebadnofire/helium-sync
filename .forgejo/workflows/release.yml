@@ -411,6 +411,9 @@ jobs:
     name: Build universal macOS client
     needs: validate-tag
     runs-on: macos-latest
+    env:
+      RUST_VERSION: '1.99.1'
+      RUSTUP_TOOLCHAIN: '1.99.1'
     steps:
       - name: Check out tagged source
         shell: bash
@@ -438,9 +441,14 @@ jobs:
         run: |
           set -Eeuo pipefail
 
-          curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain "$RUST_VERSION"
           cargo_bin="${CARGO_HOME:-${HOME:?}/.cargo}/bin"
+          export PATH="$cargo_bin:$PATH"
+          if ! command -v rustup >/dev/null; then
+            curl --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          fi
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustc --version
           printf '%s\n' "$cargo_bin" >> "$GITHUB_PATH"
 
           case "$(uname -m)" in
@@ -456,8 +464,8 @@ jobs:
           trap 'exit 130' INT
           trap 'exit 143' TERM
           mkdir -p "$tool_root"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
-          curl --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
+          curl --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -fsSLo "$node_download/$node_archive" "$node_url/$node_archive"
+          curl --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -fsSLo "$node_download/SHASUMS256.txt" "$node_url/SHASUMS256.txt"
           (cd "$node_download"; grep "  ${node_archive}$" SHASUMS256.txt | shasum -a 256 --check)
           tar -xzf "$node_download/$node_archive" --strip-components=1 -C "$tool_root"
           printf '%s\n' "$tool_root/bin" >> "$GITHUB_PATH"
